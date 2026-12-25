@@ -124,7 +124,13 @@ struct Phrase: Equatable {
 
     // MARK: - Updates
     static let prerelease = Phrase("这是预发布版，可能存在兼容性问题。", "This prerelease may have compatibility issues.")
-    static let download = Phrase("前往 GitHub 查看更新内容并下载 DMG。安装前请先退出 TabDeck。", "Visit GitHub for release notes and the DMG. Quit TabDeck before installing.")
+    static let download = Phrase("下载并校验安装包后，将在访达中显示。退出 TabDeck 后可手动替换旧版。", "The verified DMG will appear in Finder. Quit TabDeck before replacing the app.")
+    static let directDownload = Phrase("直接下载", "Download")
+    static let downloading = Phrase("正在下载…", "Downloading…")
+    static let missingDMG = Phrase("还没有可供这台 Mac 校验的安装包，请稍后再试。", "No matching DMG with a checksum is available for this Mac yet. Try again later.")
+    static let downloadFailed = Phrase("下载未完成", "Download failed")
+    static let integrityError = Phrase("安装包未通过完整性校验，已丢弃。请稍后重试。", "The DMG failed verification and was discarded. Try again later.")
+    static let writeError = Phrase("无法保存到「下载」文件夹，请检查可用空间和文件夹权限。", "Couldn’t save to Downloads. Check your free space and folder permissions.")
     static let current = Phrase("TabDeck 已是最新版本", "TabDeck is up to date")
     static let alreadyLatest = Phrase("GitHub 上暂时没有更高的公开版本。", "There’s no newer public version on GitHub.")
     static let noReleases = Phrase("还没有公开发行版", "No public releases yet")
@@ -132,11 +138,10 @@ struct Phrase: Equatable {
     static let notPublished = Phrase("暂时找不到公开仓库", "Repository not found")
     static let repositoryPrivate = Phrase("GitHub 仓库可能还未公开，请稍后再试。", "The GitHub repository may still be private. Try again later.")
     static let rateLimited = Phrase("检查更新过于频繁", "Too many update requests")
-    static let retryLater = Phrase("请稍后再试，或直接查看 GitHub 发布页。", "Try again later or visit the GitHub releases page.")
+    static let retryLater = Phrase("请稍后再试。", "Try again later.")
     static let offline = Phrase("无法连接到 GitHub", "Can’t connect to GitHub")
     static let retryNetwork = Phrase("请检查网络连接后重试。", "Check your internet connection and try again.")
     static let updateFailed = Phrase("暂时无法检查更新", "Can’t check for updates")
-    static let viewReleases = Phrase("查看发布页", "View Releases")
     static let ok = Phrase("好", "OK")
     static let later = Phrase("稍后", "Later")
 

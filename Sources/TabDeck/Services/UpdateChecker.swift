@@ -52,7 +52,7 @@ enum UpdateChecker {
     private static let endpoint = URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=100")!
 
     enum Outcome: Equatable {
-        case available(tag: String, preview: Bool, url: URL)
+        case available(tag: String, preview: Bool, installer: UpdateInstaller?)
         case current, noReleases, notPublished, rateLimited, offline, failed
     }
 
@@ -60,9 +60,10 @@ enum UpdateChecker {
         let tag: String
         let draft: Bool
         let prerelease: Bool
+        let assets: [UpdateInstaller.Asset]?
         enum CodingKeys: String, CodingKey {
             case tag = "tag_name"
-            case draft, prerelease
+            case draft, prerelease, assets
         }
     }
 
@@ -92,9 +93,9 @@ enum UpdateChecker {
             }
             guard let (version,release) = candidates.max(by: { $0.0 < $1.0 }) else { return .failed }
             guard version > local else { return .current }
-            // Use only the configured repository, never a download URL from the response.
-            let url = page.appendingPathComponent("tag").appendingPathComponent(release.tag)
-            return .available(tag: release.tag, preview: release.prerelease || !version.suffix.isEmpty, url: url)
+            let installer = UpdateInstaller(tag: release.tag, assets: release.assets ?? [])
+            return .available(tag: release.tag, preview: release.prerelease || !version.suffix.isEmpty,
+                              installer: installer)
         } catch let error as URLError where [.notConnectedToInternet, .networkConnectionLost,
                                                .timedOut, .cannotFindHost, .cannotConnectToHost].contains(error.code) {
             return .offline

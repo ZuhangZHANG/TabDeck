@@ -271,16 +271,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         toggleItem = item(switcherTitle, #selector(toggle))
         menu.addItem(.separator())
         _ = item(language[.settings], #selector(openSettings), ",")
-        updateItem = item(language[prefs.checkingUpdates ? .checkingUpdates : .checkUpdates], #selector(checkForUpdates))
+        updateItem = item(language[prefs.updateActivity.title], #selector(checkForUpdates))
         menu.addItem(.separator())
         _ = item(language.pick("退出 \(TabDeckApp.name)", "Quit \(TabDeckApp.name)"), #selector(quit), "q")
         status.menu = menu
     }
 
     @objc private func checkForUpdates() {
-        guard !prefs.checkingUpdates else { return }
+        guard prefs.updateActivity == .idle else { return }
         prefs.cancelRecording()
-        prefs.checkingUpdates = true
+        prefs.updateActivity = .checking
         updateItem?.title = language[.checkingUpdates]
         updateTask = Task { [weak self] in
             let outcome = await UpdateChecker.check()
@@ -293,13 +293,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func presentUpdate(_ outcome: UpdateChecker.Outcome) {
         let alert = NSAlert()
         let installed = language.pick("当前版本 \(UpdateChecker.current)。", "Current version \(UpdateChecker.current). ")
-        var destination: URL?
+        var download: UpdateInstaller?
         switch outcome {
-        case let .available(tag, preview, url):
+        case let .available(tag, preview, installer):
             alert.messageText = language.pick("发现新版本 \(tag)", "TabDeck \(tag) is available")
             alert.informativeText = installed + (preview ? language[.prerelease] + language.pick("", " ") : "")
-                + language[.download]
-            destination = url
+                + language[installer == nil ? .missingDMG : .download]
+            download = installer
         case .current:
             alert.messageText = language[.current]
             alert.informativeText = installed + language[.alreadyLatest]
@@ -312,28 +312,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .rateLimited:
             alert.messageText = language[.rateLimited]
             alert.informativeText = installed + language[.retryLater]
-            destination = UpdateChecker.page
         case .offline:
             alert.messageText = language[.offline]
             alert.informativeText = installed + language[.retryNetwork]
         case .failed:
             alert.messageText = language[.updateFailed]
             alert.informativeText = installed + language[.retryLater]
-            destination = UpdateChecker.page
         }
-        if destination != nil { alert.addButton(withTitle: language[.viewReleases]) }
-        alert.addButton(withTitle: destination == nil ? language[.ok] : language[.later])
-        let url = destination
-        let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
-            self?.prefs.checkingUpdates = false
-            if let self { self.updateItem?.title = self.language[.checkUpdates] }
-            if response == .alertFirstButtonReturn, let url { NSWorkspace.shared.open(url) }
+        if download != nil { alert.addButton(withTitle: language[.directDownload]) }
+        alert.addButton(withTitle: language[download == nil ? .ok : .later])
+        showUpdateAlert(alert) { [weak self, download] response in
+            guard let self else { return }
+            if response == .alertFirstButtonReturn, let download {
+                self.startDownload(download)
+            } else {
+                self.endUpdate()
+            }
         }
+    }
+
+    private func showUpdateAlert(_ alert: NSAlert, completion: @escaping (NSApplication.ModalResponse) -> Void) {
         if let settings, settings.isVisible, settings.attachedSheet == nil {
-            alert.beginSheetModal(for: settings, completionHandler:finish)
+            alert.beginSheetModal(for: settings, completionHandler: completion)
         } else {
-            NSApp.activate(ignoringOtherApps:true)
-            finish(alert.runModal())
+            NSApp.activate(ignoringOtherApps: true)
+            completion(alert.runModal())
+        }
+    }
+
+    private func endUpdate() {
+        updateTask = nil
+        prefs.updateActivity = .idle
+        updateItem?.title = language[.checkUpdates]
+    }
+
+    private func startDownload(_ installer: UpdateInstaller) {
+        prefs.updateActivity = .downloading
+        updateItem?.title = language[.downloading]
+        let panel = DownloadPanel.show(installer, language: language, parent: settings) { [weak self] in
+            self?.updateTask?.cancel()
+        }
+        updateTask = Task { [weak self] in
+            let result: Result<URL, Error>
+            do { result = .success(try await installer.download()) }
+            catch { result = .failure(error) }
+            panel.sheetParent?.endSheet(panel)
+            panel.orderOut(nil)
+            guard let self else { return }
+            self.endUpdate()
+            guard !Task.isCancelled else { return }
+            switch result {
+            case .success(let url):
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            case .failure(let error):
+                let alert = NSAlert()
+                alert.messageText = self.language[.downloadFailed]
+                switch error {
+                case UpdateInstaller.Failure.integrity:
+                    alert.informativeText = self.language[.integrityError]
+                case is CocoaError, UpdateInstaller.Failure.destination:
+                    alert.informativeText = self.language[.writeError]
+                default:
+                    alert.informativeText = self.language[.retryNetwork]
+                }
+                alert.addButton(withTitle: self.language[.ok])
+                self.showUpdateAlert(alert) { _ in }
+            }
         }
     }
 

@@ -25,7 +25,7 @@ final class UpdateTests: XCTestCase {
         }
     }
 
-    func testPublicReleaseOrderAndTrustedPage() async {
+    func testPublicReleaseOrderIgnoresUntrustedPage() async {
         let outcome = await result("""
             [
               {"tag_name":"v3.0.0","draft":true,"prerelease":false},
@@ -34,8 +34,7 @@ final class UpdateTests: XCTestCase {
               {"tag_name":"v0.5.1","draft":false,"prerelease":false}
             ]
             """)
-        XCTAssertEqual(outcome,.available(tag:"v0.10.0", preview:false,
-            url:UpdateChecker.page.appendingPathComponent("tag/v0.10.0")))
+        XCTAssertEqual(outcome,.available(tag:"v0.10.0", preview: false, installer: nil))
     }
 
     func testUpdateIsVisibleOnlyAfterPublishingAndUntilInstalled() async {
@@ -46,15 +45,13 @@ final class UpdateTests: XCTestCase {
         let after = await result("[\(release),\(current)]", installed: "0.3.4")
         let updated = await result("[\(release),\(current)]", installed: "0.3.5")
         XCTAssertEqual(before, .current)
-        XCTAssertEqual(after, .available(tag: "v0.3.5", preview: false,
-            url: UpdateChecker.page.appendingPathComponent("tag/v0.3.5")))
+        XCTAssertEqual(after, .available(tag: "v0.3.5", preview: false, installer: nil))
         XCTAssertEqual(updated, .current)
     }
 
     func testPreviewAndCurrentAreDistinct() async {
         let preview = await result(#"[{"tag_name":"v0.3.2","draft":false,"prerelease":true}]"#)
-        XCTAssertEqual(preview,.available(tag:"v0.3.2", preview:true,
-            url:UpdateChecker.page.appendingPathComponent("tag/v0.3.2")))
+        XCTAssertEqual(preview,.available(tag:"v0.3.2", preview: true, installer: nil))
         let current = await result(#"[{"tag_name":"v0.3.1","draft":false,"prerelease":true}]"#)
         XCTAssertEqual(current,.current)
         let older = await result(#"[{"tag_name":"v0.3.0","draft":false,"prerelease":false}]"#)

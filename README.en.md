@@ -48,7 +48,11 @@ TabDeck filters keyboard events for these shortcuts and Esc during a switch. It 
 
 ## Check for updates
 
-Click **Check for Updates…** in the menu bar or settings. TabDeck only contacts GitHub when asked. Public prereleases are labeled. Click **View Releases** to review a new version, download the DMG, quit TabDeck and replace the app in Applications. Updates are installed manually. Window contents, app lists and shortcuts stay on your Mac.
+Click **Check for Updates…** in the menu bar or Settings. When an update is available, click **Download**. TabDeck downloads the DMG for your Mac, checks its size and SHA-256 digest, then selects it in Downloads in Finder. You can cancel the download. Existing files are left intact. Quit TabDeck, open the DMG and replace the app in Applications.
+
+In-app downloads are available starting with 0.3.6. If you use 0.3.4 or 0.3.5, [download 0.3.6 for Apple silicon](https://github.com/ZuhangZHANG/TabDeck/releases/download/v0.3.6/TabDeck-v0.3.6-arm64.dmg).
+
+TabDeck only contacts GitHub when you check for an update or request a download. Public prereleases are labeled. Installation is manual. Window contents, app lists and shortcuts stay on your Mac.
 
 ## See your windows
 

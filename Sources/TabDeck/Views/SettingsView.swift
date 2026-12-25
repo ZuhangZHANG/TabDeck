@@ -58,7 +58,18 @@ final class Preferences: ObservableObject {
     var retryCommandTab: () -> Void = {}
     @Published var previewStatus: PreviewAccess.State = .off
     @Published var message: Phrase?
-    @Published var checkingUpdates = false
+    enum UpdateActivity {
+        case idle, checking, downloading
+
+        var title: Phrase {
+            switch self {
+            case .idle: return .checkUpdates
+            case .checking: return .checkingUpdates
+            case .downloading: return .downloading
+            }
+        }
+    }
+    @Published var updateActivity: UpdateActivity = .idle
     var checkForUpdates: () -> Void = {}
     var demo: (Int) -> Void = { _ in }
     var show: () -> Void = {}
@@ -187,14 +198,14 @@ struct SettingsView: View {
                 languageMenu.padding(.leading, 81)
                 Spacer()
                 Button(action: prefs.checkForUpdates) {
-                    Label(prefs.checkingUpdates ? language[.checking] : language[.checkUpdates], systemImage: "arrow.clockwise")
+                    Label(language[prefs.updateActivity == .checking ? .checking : prefs.updateActivity.title], systemImage: "arrow.clockwise")
                         .font(.system(size: 12, weight: .medium))
                         .padding(.horizontal, 12).frame(height: 27)
                         .background(.black.opacity(0.18), in: Capsule())
                         .overlay(Capsule().strokeBorder(.white.opacity(0.24), lineWidth: 0.7))
                 }
                 .buttonStyle(.plain)
-                .disabled(prefs.checkingUpdates)
+                .disabled(prefs.updateActivity != .idle)
                 .help(language[.updateHint])
                 .padding(.trailing, 15)
             }
