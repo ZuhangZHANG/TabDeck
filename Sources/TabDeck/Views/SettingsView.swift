@@ -131,6 +131,7 @@ private struct MiniDeck: NSViewRepresentable {
 
 struct SettingsView: View {
     @ObservedObject var prefs: Preferences
+    @StateObject private var loginItem = LoginItem()
     @Environment(\.colorScheme) private var scheme
 
     private func symbol(_ icon: String, _ color: Color) -> some View {
@@ -209,7 +210,7 @@ struct SettingsView: View {
             .foregroundStyle(.white)
             .padding(.top, 11)
         }
-        .frame(height: min(283, max(155, (NSScreen.main?.visibleFrame.height ?? 800) - 450)))
+        .frame(height: min(283, max(115, (NSScreen.main?.visibleFrame.height ?? 800) - 514)))
         .environment(\.colorScheme, .dark)
     }
 
@@ -248,6 +249,34 @@ struct SettingsView: View {
                 .toggleStyle(.switch).labelsHidden()
                 .help(language[.commandHint])
         }.frame(height: 65)
+    }
+
+    private var loginRow: some View {
+        HStack(spacing: 13) {
+            symbol("power", .green)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(language[.openAtLogin]).fontWeight(.medium)
+                HStack(spacing: 9) {
+                    Text(language[loginItem.hint])
+                    if loginItem.status == .requiresApproval || loginItem.changeFailed {
+                        Button(language[.loginSettings], action: loginItem.showSettings).buttonStyle(.link)
+                    }
+                }.font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Toggle(language[.openAtLogin], isOn: Binding(
+                get: { loginItem.enabled },
+                set: {
+                    prefs.cancelRecording()
+                    loginItem.setEnabled($0)
+                }))
+                .toggleStyle(.switch).labelsHidden()
+                .help(language[.loginHint])
+        }
+        .frame(height: 63)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            loginItem.refresh()
+        }
     }
 
     var body: some View {
@@ -353,6 +382,8 @@ struct SettingsView: View {
                     Toggle(language[.previews], isOn: Binding(get: { prefs.previewStatus.requested }, set: prefs.changePreviews))
                         .toggleStyle(.switch).labelsHidden()
                 }.frame(height: 68)
+                Divider().padding(.leading, 44)
+                loginRow
             }
             .font(.system(size: 14))
             .padding(.horizontal, 16)

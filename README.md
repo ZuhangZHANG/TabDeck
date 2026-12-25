@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/TabDeck.png" width="108" alt="TabDeck 应用图标"></p>
 <h1 align="center">TabDeck</h1>
-<p align="center"><strong>认出刚才那一页，松手就回去。</strong></p>
+<p align="center"><strong>在 Mac 上，像用 iPhone 一样切换应用。</strong></p>
 <p align="center"><a href="https://github.com/ZuhangZHANG/TabDeck/releases">下载 TabDeck</a>　·　<a href="#安装">安装说明</a>　·　<a href="README.en.md">English</a></p>
 <p align="center">macOS 14 及以上　·　Apple 芯片　·　菜单栏应用　·　简体中文 / English</p>
 
@@ -33,6 +33,12 @@ TabDeck 把最近使用的应用排成一叠卡片。每个应用一张，展开
 3. 从「应用程序」打开 TabDeck。关闭设置后，点菜单栏的三张卡片图标可以再次打开设置或退出。
 
 **首次打开**　当前版本采用本地临时签名，未经 Apple 公证。macOS 可能阻止启动。请先确认下载来源和文件完整性，再参阅 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。也可以审阅源码后自行构建。
+
+### 登录时启动
+
+在 TabDeck 设置里打开 **登录时启动**。下次登录 Mac 时，TabDeck 会直接在菜单栏运行，不弹出设置窗口。手动打开应用仍会显示设置。
+
+这项功能默认关闭。你也可以在「系统设置 → 通用 → 登录项」里管理它。若 macOS 要求确认，点 **打开登录项** 允许 TabDeck，再回到设置查看状态。
 
 ### 切换语言
 

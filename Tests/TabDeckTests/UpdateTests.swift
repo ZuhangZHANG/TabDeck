@@ -2,8 +2,8 @@ import XCTest
 @testable import TabDeck
 
 final class UpdateTests: XCTestCase {
-    private func result(_ json: String, status: Int = 200, headers: [String:String]? = nil) async -> UpdateChecker.Outcome {
-        await UpdateChecker.check(installed: "0.3.1") { request in
+    private func result(_ json: String, installed: String = "0.3.1", status: Int = 200, headers: [String:String]? = nil) async -> UpdateChecker.Outcome {
+        await UpdateChecker.check(installed: installed) { request in
             let url = try XCTUnwrap(request.url)
             XCTAssertEqual(url.host, "api.github.com")
             XCTAssertEqual(url.path, "/repos/\(UpdateChecker.repository)/releases")
@@ -36,6 +36,19 @@ final class UpdateTests: XCTestCase {
             """)
         XCTAssertEqual(outcome,.available(tag:"v0.10.0", preview:false,
             url:UpdateChecker.page.appendingPathComponent("tag/v0.10.0")))
+    }
+
+    func testUpdateIsVisibleOnlyAfterPublishingAndUntilInstalled() async {
+        let current = #"{"tag_name":"v0.3.4","draft":false,"prerelease":false}"#
+        let draft = #"{"tag_name":"v0.3.5","draft":true,"prerelease":false}"#
+        let release = #"{"tag_name":"v0.3.5","draft":false,"prerelease":false}"#
+        let before = await result("[\(draft),\(current)]", installed: "0.3.4")
+        let after = await result("[\(release),\(current)]", installed: "0.3.4")
+        let updated = await result("[\(release),\(current)]", installed: "0.3.5")
+        XCTAssertEqual(before, .current)
+        XCTAssertEqual(after, .available(tag: "v0.3.5", preview: false,
+            url: UpdateChecker.page.appendingPathComponent("tag/v0.3.5")))
+        XCTAssertEqual(updated, .current)
     }
 
     func testPreviewAndCurrentAreDistinct() async {

@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/images/TabDeck.png" width="108" alt="TabDeck icon"></p>
 <h1 align="center">TabDeck</h1>
-<p align="center"><strong>Find the page you left. Let go to return.</strong></p>
+<p align="center"><strong>An iOS-like app switcher for macOS.</strong></p>
 <p align="center"><a href="https://github.com/ZuhangZHANG/TabDeck/releases">Get TabDeck</a> · <a href="#install">Install</a> · <a href="README.md">简体中文</a></p>
 <p align="center">macOS 14 or later · Apple silicon · Menu bar app · English / Simplified Chinese</p>
 
@@ -27,6 +27,12 @@ Press **1–4** to switch layouts without losing your selection. TabDeck remembe
 3. Launch TabDeck from Applications. To reopen the window, click the menu bar icon and choose **Settings…**.
 
 The app is ad hoc signed and has not been notarized by Apple. macOS may block the first launch. Verify the source and integrity of the download and review [Apple's guidance](https://support.apple.com/en-us/102445) or build from source.
+
+## Open at Login
+
+Turn on **Open at Login** in TabDeck Settings. Next time you log in, TabDeck starts in the menu bar without opening a window. Launch it manually to see Settings.
+
+This option is off by default. You can also manage it in System Settings → General → Login Items. If macOS asks for approval, click **Login Items** and allow TabDeck. The switch reflects your choice when you return.
 
 ## Switch languages
 

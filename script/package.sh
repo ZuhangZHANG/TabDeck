@@ -33,14 +33,14 @@ hdiutil convert "$tmp/$dmg" -format UDTO -o "$tmp/readback.cdr"
 python3 script/finder.py verify "$tmp/readback.cdr" "$stage"
 
 # Include hidden repository configuration, but never the developer's working directory.
-for item in Package.swift Sources Tests Resources Artwork script docs .github .gitignore README.md README.en.md LICENSE; do
+for item in Package.swift Sources Tests Resources Artwork script docs .github .gitattributes .gitignore README.md README.en.md LICENSE; do
     ditto --noextattr --norsrc "$item" "$src/$item"
 done
 find "$src" -type f \( -name '.DS_Store' -o -name '._*' -o -name '*.pyc' \) -delete
 ditto -c -k --norsrc --noextattr --keepParent "$src" "$tmp/$zipsrc"
 unzip -tq "$tmp/$zipsrc"
 ditto -x -k "$tmp/$zipsrc" "$tmp/unpacked"
-for file in .gitignore .github/workflows/build.yml LICENSE README.md; do
+for file in .gitattributes .gitignore .github/workflows/build.yml LICENSE README.md; do
     cmp "$file" "$tmp/unpacked/TabDeck/$file"
 done
 for file in package.sh build_and_run.sh swiftpm; do

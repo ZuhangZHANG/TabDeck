@@ -43,10 +43,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = ProcessInfo.processInfo.arguments
         checking = args.contains("--check-ui")
+        let launchedAtLogin = LoginItem.launchedAtLogin(NSAppleEventManager.shared().currentAppleEvent)
         if !checking {
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
             if let existing = others.first(where: { $0.processIdentifier != getpid() && !$0.isTerminated }) {
-                if let url = existing.bundleURL {
+                if !launchedAtLogin, let url = existing.bundleURL {
                     NSWorkspace.shared.openApplication(at: url, configuration: .init(), completionHandler: nil)
                 }
                 NSApp.terminate(nil)
@@ -160,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         changeGesture(defaults.integer(forKey: "fingers"))
         reloadPrivacy()
         observeSystem()
-        openSettings()
+        if !launchedAtLogin { openSettings() }
     }
 
     private func setUpCommandTab() {
