@@ -8,8 +8,9 @@ struct CommandTabRouter {
     enum Direction: Int {
         case forward = 1, backward = -1
 
-        func initialIndex(count: Int) -> Int {
-            max(0, self == .forward ? min(1, count - 1) : count - 1)
+        func initialIndex(count: Int, firstIsCurrent: Bool = true) -> Int {
+            if self == .backward { return max(0, count - 1) }
+            return firstIsCurrent && count > 1 ? 1 : 0
         }
     }
     enum Action: Equatable {

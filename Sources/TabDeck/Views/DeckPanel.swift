@@ -5,6 +5,9 @@ final class DeckPanel: NSPanel {
     private let blur = NSVisualEffectView()
     private let fade = NSView()
     private let permissionHint = NSButton(title:"", target:nil, action:nil)
+    private let windowBack = NSButton(title: "", target: nil, action: nil)
+    private var offerPreviews = false
+    var onWindowAccess: (() -> Void)?
     private let demoLabel = NSTextField(labelWithString: "")
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -51,10 +54,19 @@ final class DeckPanel: NSPanel {
         permissionHint.target = self
         permissionHint.action = #selector(configurePreviews)
         base.addSubview(permissionHint)
+        windowBack.bezelStyle = .accessoryBarAction
+        windowBack.contentTintColor = .white
+        windowBack.appearance = NSAppearance(named: .darkAqua)
+        windowBack.target = self
+        windowBack.action = #selector(backToApps)
+        windowBack.isHidden = true
+        base.addSubview(windowBack)
+        deck.onWindowGroup = { [weak self] name in self?.showWindowGroup(name) }
         deck.onAlpha = { [weak self] opacity in
             self?.blur.alphaValue = opacity
             self?.fade.alphaValue = opacity
             self?.demoLabel.alphaValue = opacity
+            self?.windowBack.alphaValue = opacity
             self?.permissionHint.alphaValue = opacity
         }
     }
@@ -64,7 +76,29 @@ final class DeckPanel: NSPanel {
         demoLabel.stringValue = language[.demoLabel]
     }
 
-    @objc private func configurePreviews() { deck.onSettings?() }
+    private func showWindowGroup(_ name: String?) {
+        let language = deck.language
+        windowBack.isHidden = name == nil
+        if let name {
+            windowBack.title = language.pick("‹  返回应用    ·    \(name)    Esc", "‹  Back to apps    ·    \(name)    Esc")
+            windowBack.sizeToFit()
+            let width = min(deck.bounds.width - 40, windowBack.frame.width + 24)
+            windowBack.frame = CGRect(x: deck.bounds.midX - width/2, y: deck.bounds.maxY - 51, width: width, height: 30)
+        }
+        let needsHelp = name != nil && !WindowFocus.available
+        permissionHint.title = needsHelp ? language[WindowFocus.supported ? .windowAccess : .windowUnavailable]
+                                         : language[.previewSettings]
+        permissionHint.isHidden = !needsHelp && !offerPreviews
+        let width: CGFloat = needsHelp ? 420 : 224
+        permissionHint.frame = CGRect(x: deck.bounds.midX - width/2, y: max(6, deck.bounds.height*0.017),
+                                      width: width, height: 26)
+    }
+
+    @objc private func backToApps() { deck.goBack() }
+    @objc private func configurePreviews() {
+        if deck.showingWindows && !WindowFocus.available { onWindowAccess?() }
+        else { deck.onSettings?() }
+    }
     func present(_ cards: [Card], selection: Int, demo: Bool, interactive: Bool,
                  shortcut: Bool = false, offerPreviews: Bool = false) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
@@ -73,8 +107,8 @@ final class DeckPanel: NSPanel {
         for view in [blur, fade, deck] { view.frame = area }
         demoLabel.isHidden = !demo
         demoLabel.frame = CGRect(x: 0, y: max(16, area.height*0.024), width: area.width, height: 23)
-        permissionHint.isHidden = demo || !offerPreviews
-        permissionHint.frame = CGRect(x:area.midX-112, y:max(6,area.height*0.017), width:224, height:26)
+        self.offerPreviews = !demo && offerPreviews
+        showWindowGroup(nil)
         blur.isHidden = demo
         fade.isHidden = demo
         deck.prepare(cards, index: selection, demo: demo, interactive: interactive, deferReveal:shortcut)

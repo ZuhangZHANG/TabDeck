@@ -44,7 +44,9 @@ final class CardNode {
     private let rim = CALayer()
     private let icon = CALayer()
     private let text = CATextLayer()
+    private let isWindow: Bool
     private let hero = CALayer()
+    private var windowButton: CALayer?
     private var unit: CGFloat = 0
     private var lastBorder: CGFloat = -1
     private var lastGridRect: CGRect?
@@ -52,7 +54,8 @@ final class CardNode {
     private var normalWidth: CGFloat = 1
     private var area = CGRect.zero
 
-    init(_ card: Card, host: CALayer, scale: CGFloat) {
+    init(_ card: Card, host: CALayer, scale: CGFloat, language: AppLanguage = .chinese) {
+        isWindow = card.isWindow
         host.add(reflection, root, label, thumb)
         for l in [thumb, reflection] {
             l.contents = card.preview
@@ -116,8 +119,33 @@ final class CardNode {
         text.contentsScale = max(2, scale)
         text.foregroundColor = NSColor.white.cgColor
         text.string = card.name
-        text.truncationMode = .end
+        // The suffix may distinguish otherwise identical document names.
+        text.truncationMode = isWindow ? .middle : .end
         text.alignmentMode = .left
+
+        if card.windowCount > 1 {
+            let title = language.pick("\(card.windowCount) 个窗口  ›", "\(card.windowCount) windows  ›")
+            let font = NSFont.systemFont(ofSize: 14, weight: .semibold)
+            let size = (title as NSString).size(withAttributes: [.font: font])
+            let button = CALayer()
+            button.bounds = CGRect(x: 0, y: 0, width: ceil(size.width) + 24, height: ceil(size.height) + 12)
+            button.cornerRadius = button.bounds.height / 2
+            button.backgroundColor = NSColor.rgb(0x101827, 0.80).cgColor
+            button.borderColor = NSColor.white.withAlphaComponent(0.23).cgColor
+            button.borderWidth = 0.75
+            let caption = CATextLayer()
+            caption.contentsScale = max(2, scale)
+            caption.foregroundColor = NSColor.white.cgColor
+            caption.font = font
+            caption.fontSize = font.pointSize
+            caption.string = title
+            caption.alignmentMode = .center
+            caption.frame = button.bounds.insetBy(dx: 2, dy: 5)
+            button.addSublayer(caption)
+            button.isHidden = true
+            body.addSublayer(button)
+            windowButton = button
+        }
     }
 
     func setPreview(_ image: CGImage, animated: Bool) {
@@ -239,7 +267,17 @@ final class CardNode {
             hero.setAffineTransform(CGAffineTransform(scaleX: fit, y: fit))
             hero.opacity = Float(min(1, available / 65))
         }
-        let showName = min(1, max(0, (available-labelWidth*k-unit*0.16)/(unit*0.3)))
+        if isWindow {
+            // Fit a long title inside its cell, including when the grid has
+            // four columns. Keep the icon anchored when the width changes.
+            var frame = text.frame
+            let width = max(0, min(labelWidth, (available - unit * 0.16) / k) - frame.minX)
+            if frame.width != width {
+                frame.size.width = width
+                text.frame = frame
+            }
+        }
+        let showName = isWindow ? 1 : min(1, max(0, (available-labelWidth*k-unit*0.16)/(unit*0.3)))
         let start = exposure.lowerBound + unit * (isGrid ? 0.04 : 0.12)
         label.setAffineTransform(CGAffineTransform(scaleX: k, y: k))
         label.position = CGPoint(x: start + labelWidth*k/2, y: rect.maxY + unit*0.78*k)
@@ -247,20 +285,47 @@ final class CardNode {
         let visible = style == .flow || style == .zoom ? max(0,1-distance*2.3) : 1
         label.opacity = Float(alpha * caption * visible * min(1, max(0, (available/unit-0.68)*2)))
         text.opacity = Float(showName)
+        if let button = windowButton {
+            // Fit the exposed strip in the stack. Compensate for the smaller
+            // cards in a grid so the text and click target remain legible.
+            let factor = min(1.15, max(0.86, scale))
+            let inset = min(16, rect.width * 0.035)
+            let width = button.bounds.width * factor
+            let height = button.bounds.height * factor
+            button.isHidden = mini || visible == 0 || scale <= 0 ||
+                available < width + 2 * inset || rect.height < height + 2 * inset
+            if !button.isHidden {
+                button.setAffineTransform(CGAffineTransform(scaleX: factor / scale, y: factor / scale))
+                button.position = CGPoint(x: (exposure.upperBound - rect.minX - inset - width / 2) / scale,
+                                          y: body.bounds.height - (inset + height / 2) / scale)
+                button.opacity = Float(caption * visible)
+            }
+        }
     }
 
     /// Cover Flow cards are rotated in perspective. Project the cursor back
     /// into card coordinates so the empty corners cannot steal a neighbour's hit.
-    func contains(_ point: CGPoint) -> Bool {
+    private func localPoint(_ point: CGPoint) -> CGPoint? {
         let t = root.transform
-        if t.m14 == 0 { return area.contains(point) }
         let dx = point.x - root.position.x
         let dy = point.y - root.position.y
         let divisor = t.m11 - dx * t.m14
-        guard abs(divisor) > 0.0001, t.m22 > 0 else { return false }
+        guard abs(divisor) > 0.0001, t.m22 > 0 else { return nil }
         let x = dx / divisor
         let y = dy * (1 + x * t.m14) / t.m22
-        return abs(x) <= root.bounds.width * 0.5 && abs(y) <= root.bounds.height * 0.5
+        return CGPoint(x: root.bounds.midX + x, y: root.bounds.midY + y)
+    }
+
+    func contains(_ point: CGPoint) -> Bool {
+        if root.transform.m14 == 0 { return area.contains(point) }
+        guard let local = localPoint(point) else { return false }
+        return root.bounds.contains(local)
+    }
+
+    func windowButtonContains(_ point: CGPoint) -> Bool {
+        guard let button = windowButton, !button.isHidden, root.opacity * button.opacity > 0.12,
+              let local = localPoint(point) else { return false }
+        return button.frame.contains(local)
     }
 
     func remove() {

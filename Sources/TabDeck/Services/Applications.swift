@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import DeckKit
 import ScreenCaptureKit
 
@@ -16,6 +17,11 @@ struct Card {
     let tint: NSColor
     var preview: CGImage?
     var source: NSRunningApplication?
+    var windowID: CGWindowID?
+    var windowCount = 1
+    var isWindow = false
+    // Demo and test cards have no system window.
+    var previewID: CGWindowID { windowID ?? CGWindowID(bitPattern: pid) }
 
     static func icon(_ image: NSImage?) -> CGImage? {
         var rect = CGRect(x: 0, y: 0, width: 256, height: 256)
@@ -110,16 +116,32 @@ final class Applications {
 
     func snapshot(language: AppLanguage) -> [Card] {
         reconcile()
-        // Only visible nodes should retain full window images.
+        // Closing the last window need not terminate or even deactivate the app.
+        // Keep its place in history, but only show apps that still have a window.
+        let windows = PreviewWindow.current(for: Set(history.ordered))
         return history.ordered.compactMap { pid in
-            guard var card = cards[pid] else { return nil }
+            guard let group = windows[pid], let first = group.first, var card = cards[pid] else { return nil }
+            card.windowID = first.id
+            card.windowCount = group.count
             if card.name.isEmpty { card.name = language[.unknownApp] }
             return card
         }
     }
 
+    func windows(for card: Card, language: AppLanguage) -> [Card] {
+        guard let app = card.source, !app.isTerminated,
+              let group = PreviewWindow.current(for: [card.pid], includeTitles: true)[card.pid] else { return [] }
+        let titles = WindowFocus.windowTitles(for: card.pid)
+        return card.expanded(windows: group, titles: titles, language: language)
+    }
+
     func activate(_ card: Card) {
-        guard let app = card.source, !app.isTerminated else { NSSound.beep(); return }
+        // The target can disappear while the user is choosing a card.
+        guard let app = card.source, !app.isTerminated, let id = card.windowID,
+              PreviewWindow.prepareForActivation(id, for: card.pid) else {
+            previews.drop(card.pid)
+            return
+        }
         if app.isHidden { app.unhide() }
         if NSApp.isActive { NSApp.yieldActivation(to: app) }
         if !app.activate(options: []), let url = app.bundleURL {
@@ -136,31 +158,141 @@ struct PreviewWindow {
     let layer: Int
     let size: CGSize
     let onScreen: Bool
+    var title: String?
 
-    static func select(_ windows: [PreviewWindow], order: [CGWindowID]) -> [pid_t:CGWindowID] {
-        let z = Dictionary(order.enumerated().map { ($1,$0) }, uniquingKeysWith:min)
-        var chosen: [pid_t:PreviewWindow] = [:]
+    private var isRegular: Bool { layer == 0 && size.width > 125 && size.height > 90 }
+
+    static func groups(_ windows: [PreviewWindow], order: [CGWindowID],
+                       hasOpenWindows: (pid_t) -> Bool = { _ in false }) -> [pid_t: [PreviewWindow]] {
+        let z = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         func preferred(_ a: PreviewWindow, _ b: PreviewWindow) -> Bool {
             if a.onScreen != b.onScreen { return a.onScreen }
             let af = z[a.id] ?? Int.max, bf = z[b.id] ?? Int.max
             if af != bf { return af < bf }
             return a.size.width*a.size.height > b.size.width*b.size.height
         }
-        for w in windows where w.layer == 0 && w.size.width > 125 && w.size.height > 90 {
-            if let prior = chosen[w.pid], !preferred(w,prior) { continue }
-            chosen[w.pid] = w
+        let candidates = Dictionary(grouping: windows.filter(\.isRegular), by: \.pid)
+        return candidates.compactMapValues { group in
+            // A retained, ordered-out surface is not an additional window.
+            let visible = group.filter { $0.onScreen || z[$0.id] != nil }
+            if !visible.isEmpty { return visible.sorted(by: preferred) }
+            guard let first = group.min(by: preferred), hasOpenWindows(first.pid) else { return nil }
+            return [first]
         }
-        return chosen.mapValues { $0.id }
+    }
+}
+
+extension PreviewWindow {
+    init?(info: [String: Any]) {
+        guard let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+              let id = info[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID,
+              let layer = info[kCGWindowLayer as String] as? Int,
+              (info[kCGWindowAlpha as String] as? CGFloat ?? 1) > 0,
+              let bounds = info[kCGWindowBounds as String] as? [String: Any],
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+        self.init(pid: pid, id: id, layer: layer, size: frame.size,
+                  onScreen: info[kCGWindowIsOnscreen as String] as? Bool ?? false)
+    }
+
+    @MainActor static func prepareForActivation(_ id: CGWindowID, for pid: pid_t) -> Bool {
+        // Fast path for a tap: verify just the chosen window. Re-scan only
+        // when the app might have another window or be on a different Space.
+        if let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
+           let info = rows.first, let window = PreviewWindow(info: info),
+           window.pid == pid, window.onScreen, window.isRegular { return true }
+        var minimized: AXUIElement?
+        let targets = current(for: [pid]) { minimized = $0 }
+        guard targets[pid] != nil else { return false }
+        if let minimized {
+            // Only restore a confirmed minimized window on explicit selection.
+            AXUIElementSetMessagingTimeout(minimized, 0.1)
+            AXUIElementSetAttributeValue(minimized, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        }
+        return true
+    }
+
+    /// Use window metadata even when previews are disabled. AppKit's ordered
+    /// list distinguishes windows on other Spaces from ordered-out surfaces.
+    @MainActor static func current(for pids: Set<pid_t>, includeTitles: Bool = false,
+                                   onMinimized: (AXUIElement) -> Void = { _ in }) -> [pid_t: [PreviewWindow]] {
+        guard let raw = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements],
+                                                  kCGNullWindowID) as? [[String: Any]] else { return [:] }
+        let windows = raw.compactMap { info -> PreviewWindow? in
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid) else { return nil }
+            var window = PreviewWindow(info: info)
+            if includeTitles { window?.title = info[kCGWindowName as String] as? String }
+            return window
+        }
+        let order = NSWindow.windowNumbers(options: [.allApplications, .allSpaces])?.map(\.uint32Value)
+            ?? windows.filter(\.onScreen).map(\.id)
+        // Never prompt for Accessibility. Bound the total time spent checking
+        // ambiguous apps so an unresponsive process cannot stall the switcher.
+        let deadline = CACurrentMediaTime() + 0.01
+        lazy var trusted = AXIsProcessTrusted()
+        func withinBudget(_ element: AXUIElement) -> Bool {
+            let remaining = deadline - CACurrentMediaTime()
+            return remaining > 0 && AXUIElementSetMessagingTimeout(element, Float(remaining)) == .success
+        }
+        return groups(windows, order: order) { pid in
+            let hidden = NSRunningApplication(processIdentifier: pid)?.isHidden == true
+            guard trusted else { return hidden }
+            let app = AXUIElementCreateApplication(pid)
+            var value: CFTypeRef?
+            guard withinBudget(app),
+                  AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+                  let open = value as? [AXUIElement] else { return hidden }
+            if hidden { return !open.isEmpty }
+            // Background apps can expose helper windows even with the main
+            // window closed. A nonempty AX window list is not sufficient.
+            for window in open {
+                guard withinBudget(window) else { break }
+                var flag: CFTypeRef?
+                if AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &flag) == .success,
+                   flag as? Bool == true {
+                    onMinimized(window)
+                    return true
+                }
+            }
+            return false
+        }
+    }
+}
+
+extension Card {
+    func expanded(windows: [PreviewWindow], titles: [CGWindowID: String]?, language: AppLanguage) -> [Card] {
+        var seen = Set<CGWindowID>()
+        let live = windows.filter { window in
+            window.pid == pid && seen.insert(window.id).inserted &&
+                (titles == nil || titles?[window.id] != nil)
+        }
+        let labels = live.map { window -> String in
+            let ax = titles?[window.id] ?? ""
+            return (ax.isEmpty ? window.title ?? "" : ax).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let counts = Dictionary(grouping: labels, by: { $0 }).mapValues(\.count)
+        return live.enumerated().map { index, window in
+            var card = self
+            let title = labels[index]
+            if title.isEmpty { card.name = language.pick("窗口 ", "Window ") + String(index + 1) }
+            else if counts[title] != 1 { card.name = "\(title) · \(index + 1)" }
+            else { card.name = title }
+            card.isWindow = true
+            card.windowCount = 1
+            card.windowID = window.id
+            if window.id != windowID { card.preview = nil }
+            return card
+        }
     }
 }
 
 /// At most two simultaneous, single-window stills. Only runs while the deck is open.
 @MainActor
 final class Previews {
-    typealias Delivery = @MainActor (pid_t, CGImage) -> Void
-    typealias Fetch = @MainActor ([pid_t], @escaping Delivery) async throws -> Void
+    typealias Delivery = @MainActor (CGWindowID, CGImage) -> Void
+    typealias Fetch = @MainActor ([CGWindowID], @escaping Delivery) async throws -> Void
     var onPermissionDenied: (() -> Void)?
-    private let fetch: Fetch
+    private let fetch: Fetch?
+    private var owners: [CGWindowID: pid_t] = [:]
     private let cache = NSCache<NSNumber, CGImage>()
     private let idleLifetime: UInt64
     private var expiration: Task<Void, Never>?
@@ -169,13 +301,13 @@ final class Previews {
     private var hasImages = false
     private var generation = 0
     private var cursor = 0
-    private var visible: [pid_t] = []
-    private var seen = Set<pid_t>()
-    private var discarded = Set<pid_t>()
+    private var visible: [CGWindowID] = []
+    private var seen = Set<CGWindowID>()
+    private var discarded = Set<CGWindowID>()
     private(set) var enabled = false
 
     init(idleLifetime: UInt64 = 12_000_000_000, fetch: Fetch? = nil) {
-        self.fetch = fetch ?? Self.capture
+        self.fetch = fetch
         self.idleLifetime = idleLifetime
         cache.totalCostLimit = 24 * 1024 * 1024
         cache.countLimit = 12
@@ -218,16 +350,27 @@ final class Previews {
         purgeImages()
     }
 
+    func setTargets(_ cards: [Card]) {
+        stop()
+        let current = Dictionary(cards.map { ($0.previewID, $0.pid) }, uniquingKeysWith: { first, _ in first })
+        for (id, pid) in owners where current[id] != pid {
+            cache.removeObject(forKey: NSNumber(value: id))
+        }
+        owners = current
+    }
+
     func drop(_ pid: pid_t) {
-        if work != nil || delay != nil { discarded.insert(pid) }
-        cache.removeObject(forKey: NSNumber(value:pid))
+        for (id, owner) in owners where owner == pid {
+            if work != nil || delay != nil { discarded.insert(id) }
+            cache.removeObject(forKey: NSNumber(value: id))
+        }
     }
 
-    func image(for pid: pid_t) -> CGImage? {
-        enabled ? cache.object(forKey: NSNumber(value: pid)) : nil
+    func image(for id: CGWindowID) -> CGImage? {
+        enabled ? cache.object(forKey: NSNumber(value: id)) : nil
     }
 
-    func refresh(_ ids: [pid_t], update: @escaping Delivery) {
+    func refresh(_ ids: [CGWindowID], update: @escaping Delivery) {
         guard enabled, !ids.isEmpty, visible != ids else { return }
         expiration?.cancel()
         expiration = nil
@@ -259,14 +402,17 @@ final class Previews {
         }
         seen.formUnion(batch)
         let token = generation
+        let fetch: Fetch = self.fetch ?? { [owners] ids, receive in
+            try await Self.capture(ids, owners: owners, receive)
+        }
         work = Task { [weak self, fetch] in
             do {
-                try await fetch(batch) { [weak self] pid, image in
+                try await fetch(batch) { [weak self] id, image in
                     guard let self, self.generation == token, self.enabled,
-                          !self.discarded.contains(pid), self.visible.contains(pid) else { return }
+                          !self.discarded.contains(id), self.visible.contains(id) else { return }
                     self.hasImages = true
-                    self.cache.setObject(image, forKey:NSNumber(value:pid), cost:image.bytesPerRow*image.height)
-                    update(pid,image)
+                    self.cache.setObject(image, forKey:NSNumber(value:id), cost:image.bytesPerRow*image.height)
+                    update(id,image)
                 }
             } catch {
                 guard let self, self.generation == token, !Task.isCancelled else { return }
@@ -294,33 +440,26 @@ final class Previews {
                       height:max(1, (size.height * scale).rounded()))
     }
 
-    nonisolated private static func capture(_ pids: [pid_t], _ receive: @MainActor @escaping (pid_t, CGImage) -> Void) async throws {
+    nonisolated private static func capture(_ ids: [CGWindowID], owners: [CGWindowID: pid_t],
+                                            _ receive: @MainActor @escaping (CGWindowID, CGImage) -> Void) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false)
         guard !Task.isCancelled else { return }
-        let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        let order = raw.compactMap { $0[kCGWindowNumber as String] as? CGWindowID }
-        let targets = Set(pids)
-        let candidates = content.windows.compactMap { window -> PreviewWindow? in
-            guard let pid = window.owningApplication?.processID, targets.contains(pid) else { return nil }
-            return PreviewWindow(pid:pid,id:window.windowID,layer:window.windowLayer,
-                                 size:window.frame.size, onScreen:window.isOnScreen)
-        }
-        let selected = PreviewWindow.select(candidates,order:order)
         let lookup = Dictionary(content.windows.map { ($0.windowID,$0) }, uniquingKeysWith:{ a,_ in a })
-        let requests: [(pid_t, SCWindow)] = pids.compactMap { pid in
-            guard let id = selected[pid], let window = lookup[id] else { return nil }
-            return (pid,window)
+        let requests: [(CGWindowID, SCWindow)] = ids.compactMap { id in
+            guard let owner = owners[id], let window = lookup[id],
+                  window.owningApplication?.processID == owner else { return nil }
+            return (id, window)
         }
-        try await withThrowingTaskGroup(of: (pid_t, CGImage?).self) { group in
+        try await withThrowingTaskGroup(of: (CGWindowID, CGImage?).self) { group in
             var next = 0
             func submit() {
                 guard next < requests.count, !Task.isCancelled else { return }
-                let (pid, window) = requests[next]
+                let (id, window) = requests[next]
                 next += 1
                 group.addTask {
-                    guard !Task.isCancelled else { return (pid, nil) }
+                    guard !Task.isCancelled else { return (id, nil) }
                     let config = SCStreamConfiguration()
-                    let size = Self.pixelSize(window.frame.size, focused: pid == pids.first)
+                    let size = Self.pixelSize(window.frame.size, focused: id == ids.first)
                     config.width = Int(size.width)
                     config.height = Int(size.height)
                     config.showsCursor = false
@@ -328,18 +467,18 @@ final class Previews {
                     config.capturesAudio = false
                     let filter = SCContentFilter(desktopIndependentWindow: window)
                     do {
-                        return (pid, try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config))
+                        return (id, try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config))
                     } catch {
                         if PreviewAccess.isDenied(error) { throw error }
-                        return (pid, nil)
+                        return (id, nil)
                     }
                 }
             }
             submit()
             submit()
-            for try await (pid, image) in group {
+            for try await (id, image) in group {
                 if Task.isCancelled { group.cancelAll(); break }
-                if let image { await receive(pid, image) }
+                if let image { await receive(id, image) }
                 submit()
             }
         }

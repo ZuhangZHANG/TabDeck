@@ -26,6 +26,18 @@ public struct DeckGeometry {
 
     public func first(_ pos: Double) -> Double { min(max(0, pos-3), Double(max(0,count-7))) }
 
+    /// A short row is centered, and card spacing can change across pages.
+    /// Match the nearest horizontal center in the adjacent row.
+    public func verticalNeighbor(of index: Int, direction: Int) -> Int {
+        guard index >= 0, index < count, direction == -1 || direction == 1 else { return index }
+        let start = (index / columns + direction) * columns
+        guard start >= 0, start < count else { return index }
+        let row = start..<min(count, start + columns)
+        func center(_ i: Int) -> CGFloat { rect(for: i, position: Double(i), mode: .grid).midX }
+        let x = center(index)
+        return row.min { abs(center($0) - x) < abs(center($1) - x) } ?? index
+    }
+
     public func group(_ pos: Double, mode: Layout) -> ClosedRange<Int> {
         let i = min(max(0, Int(pos.rounded())), max(0, count-1))
         if mode == .grid {

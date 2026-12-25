@@ -116,6 +116,45 @@ final class DeckTests: XCTestCase {
         }
     }
 
+    func testGridVerticalNavigationStopsAtEdgesAndCrossesPages() {
+        let g = DeckGeometry(size: CGSize(width: 1440, height: 900), count: 18)
+        for index in 0..<4 {
+            XCTAssertEqual(g.verticalNeighbor(of: index, direction: -1), index)
+            XCTAssertEqual(g.verticalNeighbor(of: 8 + index, direction: 1), 12 + index)
+            XCTAssertEqual(g.verticalNeighbor(of: 12 + index, direction: -1), 8 + index)
+        }
+        // Last row has two cards centered under the middle two columns.
+        XCTAssertEqual((12...15).map { g.verticalNeighbor(of: $0, direction: 1) }, [16, 16, 17, 17])
+        XCTAssertEqual((16...17).map { g.verticalNeighbor(of: $0, direction: -1) }, [13, 14])
+        XCTAssertEqual((16...17).map { g.verticalNeighbor(of: $0, direction: 1) }, [16, 17])
+    }
+
+    func testGridVerticalNavigationChoosesNearestColumnAtEverySize() {
+        for size in [CGSize(width: 1440, height: 900), CGSize(width: 2560, height: 1080)] {
+            for count in 1...27 {
+                let g = DeckGeometry(size: size, count: count)
+                for index in 0..<count {
+                    for direction in [-1, 1] {
+                        let target = g.verticalNeighbor(of: index, direction: direction)
+                        let row = index / g.columns + direction
+                        let candidates = (0..<count).filter { $0 / g.columns == row }
+                        guard !candidates.isEmpty else {
+                            XCTAssertEqual(target, index)
+                            continue
+                        }
+                        XCTAssertTrue(candidates.contains(target))
+                        let x = g.rect(for: index, position: Double(index), mode: .grid).midX
+                        let distance = abs(g.rect(for: target, position: Double(target), mode: .grid).midX - x)
+                        for other in candidates {
+                            let otherX = g.rect(for: other, position: Double(other), mode: .grid).midX
+                            XCTAssertLessThanOrEqual(distance, abs(otherX - x) + 0.0001)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testPagesAndNoOverlaps() {
         for size in [CGSize(width:1440,height:900), CGSize(width:2560,height:1080), CGSize(width:584,height:283)] {
             let g = DeckGeometry(size:size,count:27)

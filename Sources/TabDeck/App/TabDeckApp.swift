@@ -86,9 +86,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.deck.onDismiss = { [weak self] in self?.disarmShortcut() }
         panel.deck.onFinish = { [weak self] card in self?.end(card) }
         panel.deck.onSettings = { [weak self] in self?.end(nil); self?.openSettings() }
-        panel.deck.cachedPreview = { [weak self] pid in self?.apps.previews.image(for: pid) }
-        panel.deck.onVisibility = { [weak self] pids in
-            self?.apps.previews.refresh(pids) { [weak self] pid, image in self?.panel.deck.replace(pid, with: image) }
+        panel.deck.onTargets = { [weak self] cards in self?.apps.previews.setTargets(cards) }
+        panel.deck.windowsForApp = { [weak self] card in
+            guard let self else { return [] }
+            return self.apps.windows(for: card, language: self.language)
+        }
+        panel.onWindowAccess = { [weak self] in
+            self?.end(nil)
+            self?.showWindowHelp()
+        }
+        panel.deck.cachedPreview = { [weak self] id in self?.apps.previews.image(for: id) }
+        panel.deck.onVisibility = { [weak self] ids in
+            self?.apps.previews.refresh(ids) { [weak self] id, image in self?.panel.deck.replace(id, with: image) }
         }
         panel.onLostKey = { [weak self] in
             guard let self, !self.checking else { return }
@@ -136,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     return nil
                 }
                 if event.type == .keyDown {
-                    if event.keyCode == 53 { self.panel.deck.dismiss(); return nil }
+                    if event.keyCode == 53 { self.panel.deck.escape(); return nil }
                     if hold.reverse(event.keyCode,flags:event.modifierFlags) {
                         self.panel.deck.step(-1,wrap:true)
                         return nil
@@ -195,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .release:
                 if self.hold?.shortcut == .commandTab { self.checkRelease(flags: []) }
             case .cancel:
-                if self.hold?.shortcut == .commandTab { self.panel.deck.dismiss() }
+                if self.hold?.shortcut == .commandTab { self.panel.deck.escape() }
             }
         }
         commandTab.configure(enabled: defaults.bool(forKey: "replaceCommandTab"))
@@ -466,15 +475,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !checking { reloadPrivacy() }
         let items = demo ? Samples.makeCards(miniature: false, language: language) : apps.snapshot(language: language)
         guard !items.isEmpty else {
+            trackingUp = nil
+            guard shortcut == nil, !interactive else { return }
             prefs.message = .noApps
             openSettings()
             return
         }
+        if !demo, prefs.message == .noApps { prefs.message = nil }
         trial = demo
         hiddenForSwitch = !demo && settings?.isKeyWindow == true
         if hiddenForSwitch { settings?.orderOut(nil) }
         panel.deck.changeMode(prefs.style, animate: false)
-        let selection = shortcut?.initialIndex(count: items.count) ?? min(items.count - 1, index)
+        let selection = shortcut?.initialIndex(count: items.count, firstIsCurrent: items[0].source?.isActive == true)
+            ?? min(items.count - 1, index)
         panel.present(items, selection: selection, demo: demo, interactive: interactive,
                       shortcut: shortcut != nil, offerPreviews: prefs.previewStatus.needsHelp || (prefs.previewStatus == .off && defaults.object(forKey:"previews") == nil))
     }
@@ -487,11 +500,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         panel.deck.clear()
         if !trial, let card {
             if hiddenForSwitch { settings?.close() }
-            apps.activate(card)
+            if card.isWindow {
+                guard let app = card.source, let id = card.windowID, WindowFocus.activate(app, windowID: id) else {
+                    hiddenForSwitch = false
+                    showWindowHelp()
+                    return
+                }
+            } else { apps.activate(card) }
         }
         else if hiddenForSwitch { openSettings() }
         hiddenForSwitch = false
         trial = false
+    }
+
+    private func showWindowHelp() {
+        let needsAccess = WindowFocus.supported && !WindowFocus.available
+        let alert = NSAlert()
+        alert.messageText = language[needsAccess ? .windowHelp : .windowUnavailable]
+        alert.informativeText = language[needsAccess ? .windowHelpDetail : .windowGone]
+        if needsAccess { alert.addButton(withTitle: language[.privacySettings]) }
+        alert.addButton(withTitle: language[needsAccess ? .cancel : .ok])
+        if needsAccess { alert.addButton(withTitle: language[.revealApp]) }
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        guard needsAccess else { return }
+        if response == .alertFirstButtonReturn { prefs.openAccessibility() }
+        if response == .alertThirdButtonReturn { NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL]) }
     }
 
     private func changeShortcut(_ shortcut: Shortcut, initial: Bool = false) {

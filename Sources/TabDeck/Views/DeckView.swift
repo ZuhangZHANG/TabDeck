@@ -47,6 +47,9 @@ final class DeckView: NSView {
 
     func changeMode(_ value: DeckKit.Layout, animate: Bool = true) {
         guard style != value else { return }
+        if let index = pointerIndex ?? hovered, cards.indices.contains(index), !isClosing {
+            position.snap(Double(index))
+        }
         style = value
         lastReported = -1
         if cards.isEmpty { return }
@@ -65,8 +68,13 @@ final class DeckView: NSView {
     private(set) var cards: [Card] = []
     let miniature: Bool
     var onPreview: ((Int) -> Void)?
-    var cachedPreview: ((pid_t) -> CGImage?)?
-    var onVisibility: (([pid_t]) -> Void)?
+    var cachedPreview: ((CGWindowID) -> CGImage?)?
+    var onVisibility: (([CGWindowID]) -> Void)?
+    var onTargets: (([Card]) -> Void)?
+    var windowsForApp: ((Card) -> [Card])?
+    var onWindowGroup: ((String?) -> Void)?
+    private var parentDeck: (cards: [Card], index: Int, style: DeckKit.Layout)?
+    var showingWindows: Bool { parentDeck != nil }
     var onDismiss: (() -> Void)?
     var onFinish: ((Card?) -> Void)?
     var onAlpha: ((CGFloat) -> Void)?
@@ -102,8 +110,11 @@ final class DeckView: NSView {
         clear()
         guard !cards.isEmpty else { return }
         self.cards = cards
+        setAccessibilityLabel(language[miniature ? .sampleDeck : .recentApps])
         self.interactive = interactive
+        geometry = DeckGeometry(size: bounds.size, count: cards.count)
         needsPreviews = !demo && !miniature
+        if needsPreviews { onTargets?(cards) }
         let start = min(max(index, 0), cards.count-1)
         position = Spring(Double(start), frequency: 23)
         isDemo = demo
@@ -157,6 +168,7 @@ final class DeckView: NSView {
         hovered = nil
         shortcutAnchor = nil
         shortcutPoint = nil
+        parentDeck = nil
         cards = []
         nodes.values.forEach { $0.remove() }
         nodes.removeAll()
@@ -194,8 +206,8 @@ final class DeckView: NSView {
         }
     }
 
-    func replace(_ pid: pid_t, with preview: CGImage) {
-        guard let i = cards.firstIndex(where: { $0.pid == pid }) else { return }
+    func replace(_ id: CGWindowID, with preview: CGImage) {
+        guard let i = cards.firstIndex(where: { $0.previewID == id }) else { return }
         cards[i].preview = preview
         nodes[i]?.setPreview(preview, animated: !reduce)
     }
@@ -210,8 +222,8 @@ final class DeckView: NSView {
             }
             let scale = window?.backingScaleFactor ?? 2
             for i in visible where nodes[i] == nil {
-                if needsPreviews && cards[i].preview == nil { cards[i].preview = cachedPreview?(cards[i].pid) }
-                let node = CardNode(cards[i], host: surface, scale: scale)
+                if needsPreviews && cards[i].preview == nil { cards[i].preview = cachedPreview?(cards[i].previewID) }
+                let node = CardNode(cards[i], host: surface, scale: scale, language: language)
                 node.size(CGSize(width: geometry.width, height: geometry.height), small: miniature)
                 nodes[i] = node
             }
@@ -221,7 +233,7 @@ final class DeckView: NSView {
         setAccessibilityValue(cards[pointerIndex ?? focus].name)
         if needsPreviews {
             let ordered = visible.sorted { abs($0 - focus) < abs($1 - focus) }
-            onVisibility?(ordered.map { cards[$0].pid })
+            onVisibility?(ordered.map { cards[$0].previewID })
         }
     }
 
@@ -375,6 +387,63 @@ final class DeckView: NSView {
         }
     }
 
+    private func moveVertically(_ direction: Int) {
+        let index = shortcutSelection
+        let next = geometry.verticalNeighbor(of: index, direction: direction)
+        guard next != index else { return }
+        snapTimer?.invalidate()
+        setPosition(Double(next), instant: true)
+    }
+
+    /// Keep the panel key and backdrop in place while changing the scope.
+    private func swapCards(_ items: [Card], index: Int, layout: DeckKit.Layout) {
+        let armed = shortcutAnchor != nil
+        clear()
+        style = layout
+        cards = items
+        position = Spring(Double(index), frequency: 23)
+        entryIndex = index
+        reveal.snap(1)
+        lastReported = -1
+        onTargets?(cards)
+        if armed { beginShortcutSelection() }
+        if !reduce, window != nil {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.15
+            surface.add(fade, forKey: "scope")
+        }
+        prepareLayers()
+    }
+
+    func expandWindows(at index: Int) {
+        guard !isClosing, !miniature, !isDemo, !showingWindows, !interactive,
+              cards.indices.contains(index), cards[index].windowCount > 1,
+              let items = windowsForApp?(cards[index]), !items.isEmpty else { return }
+        let parent = (cards: cards, index: index, style: style)
+        let name = cards[index].name
+        swapCards(items, index: 0, layout: .grid)
+        parentDeck = parent
+        setAccessibilityLabel(language.pick(name + "的窗口", "Windows of " + name))
+        onWindowGroup?(name)
+    }
+
+    func goBack() {
+        guard !isClosing, let parent = parentDeck else { return }
+        swapCards(parent.cards, index: parent.index, layout: parent.style)
+        setAccessibilityLabel(language[.recentApps])
+        onWindowGroup?(nil)
+    }
+
+    func escape() {
+        if showingWindows {
+            // A swallowed Command-Esc ends the system shortcut session too.
+            onDismiss?()
+            shortcutAnchor = nil
+            goBack()
+        } else { dismiss() }
+    }
+
     func revealHeldCards() {
         guard !isClosing, !cards.isEmpty else { return }
         reveal.target = 1
@@ -444,20 +513,24 @@ final class DeckView: NSView {
         switch event.keyCode {
         case 123: step(style == .grid ? -1 : 1)
         case 124: step(style == .grid ? 1 : -1)
-        case 126 where style == .grid: step(-geometry.columns)
-        case 125 where style == .grid: step(geometry.columns)
+        case 126 where style == .grid: moveVertically(-1)
+        case 125 where style == .grid: moveVertically(1)
+        case 50:
+            guard !event.isARepeat else { return }
+            if showingWindows { goBack() }
+            else { expandWindows(at: pointerIndex ?? hovered ?? targetIndex) }
         case 18, 19, 20, 21:
             let mode = DeckKit.Layout(rawValue: Int(event.keyCode)-18) ?? .stack
             changeMode(mode)
-            onMode?(mode)
+            if !showingWindows { onMode?(mode) }
         case 48: step(event.modifierFlags.contains(.shift) ? -1 : 1, wrap: true)
         case 36, 49, 76: dismiss(picking: shortcutSelection)
-        case 53, 125: dismiss()
+        case 53, 125: escape()
         case 43 where event.modifierFlags.contains(.command): onSettings?()
         default: super.keyDown(with: event)
         }
     }
-    override func cancelOperation(_ sender: Any?) { dismiss() }
+    override func cancelOperation(_ sender: Any?) { escape() }
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
@@ -529,6 +602,10 @@ final class DeckView: NSView {
         }
         return best?.index
     }
+    override func rightMouseDown(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        if let index = hit(point) { expandWindows(at: index) }
+    }
     override func mouseDown(with event: NSEvent) {
         resetPointerSelection()
         let p = convert(event.locationInWindow, from: nil)
@@ -549,13 +626,18 @@ final class DeckView: NSView {
         let p = convert(event.locationInWindow, from: nil)
         if moved { setPosition(position.value.rounded()); return }
         if let i = thumbHit(p) { setPosition(Double(i)); return }
+        if let i = hit(p), nodes[i]?.windowButtonContains(p) == true {
+            expandWindows(at: i)
+            return
+        }
         if let j = dots.firstIndex(where: { !$0.isHidden && $0.frame.insetBy(dx: -5, dy: -10).contains(p) }) {
             let pages = style == .grid
             let total = pages ? (cards.count+geometry.page-1)/geometry.page : cards.count
             let base = max(0, min((pages ? selected/geometry.page : selected)-7, total-dots.count))
             setPosition(Double((j + base)*(pages ? geometry.page : 1)), instant: pages)
         } else if miniature { onPreview?(hit(p) ?? selected) }
-        else { dismiss(picking: hit(p)) }
+        else if let index = hit(p) { dismiss(picking: index) }
+        else { escape() }
     }
 
     override func scrollWheel(with event: NSEvent) {

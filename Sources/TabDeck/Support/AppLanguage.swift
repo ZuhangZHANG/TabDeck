@@ -108,6 +108,15 @@ struct Phrase: Equatable {
     // MARK: - Switcher and accessibility
     static let previewSettings = Phrase("窗口预览设置   ⌘ ,", "Preview Settings   ⌘ ,")
     static let demoLabel = Phrase("演示模式    ·    按 1 至 4 切换视图    ·    Esc 返回", "Demo    ·    Press 1–4 to switch layouts    ·    Esc to return")
+    static let windowAccess = Phrase("切换到指定窗口需要辅助功能权限…", "Choose a specific window with Accessibility access…")
+    static let windowHelp = Phrase("允许 \(TabDeckApp.name) 切换到指定窗口？", "Allow \(TabDeckApp.name) to switch to a specific window?")
+    static let windowHelpDetail = Phrase("""
+        在「隐私与安全性 → 辅助功能」中允许 \(TabDeckApp.name)，即可将选中的窗口置于前台。如果列表中没有它，可从访达拖入当前应用。普通应用切换无需此权限。
+        """, """
+        Allow \(TabDeckApp.name) in Privacy & Security → Accessibility to bring a specific window to the front. If it isn’t listed, drag this copy from Finder into the list. Switching apps works without this permission.
+        """)
+    static let windowUnavailable = Phrase("暂时无法切换到该窗口", "Couldn’t switch to this window")
+    static let windowGone = Phrase("窗口可能已关闭，或该应用不支持单独切换窗口。请重新展开应用卡片。", "The window may have closed or this app may not support individual window selection. Reopen the app cards and try again.")
     static let sampleDeck = Phrase("TabDeck 动画预览", "TabDeck layout preview")
     static let recentApps = Phrase("最近使用的应用", "Recent apps")
     static let unknownApp = Phrase("应用", "App")
@@ -117,7 +126,7 @@ struct Phrase: Equatable {
     static let useSwitcher = Phrase("要使用 ⌘ Tab，请打开「替代系统应用切换器」。", "To use ⌘ Tab, turn on “Replace the System App Switcher”.")
     static let reserved = Phrase("这个组合用于系统或应用操作，请换一个。", "This shortcut is reserved. Try another combination.")
     static let unsupported = Phrase("暂不支持该按键，请换一个。", "This key isn’t supported. Try a different key.")
-    static let noApps = Phrase("请先打开一个可切换的应用。", "Open an app to switch to first.")
+    static let noApps = Phrase("请先打开一个可切换的窗口。", "Open a window to switch to first.")
     static let noPresets = Phrase("预设快捷键均不可用，请点「录制」自定义。", "No preset is available. Click Record to set a shortcut.")
     static let shortcutUnavailable = Phrase("快捷键已被占用或无法注册，请换一个。", "This shortcut is unavailable. Choose another one.")
     static let noTrackpad = Phrase("未找到兼容的触控板，可使用快捷键。", "No compatible trackpad found. Use the keyboard shortcut.")

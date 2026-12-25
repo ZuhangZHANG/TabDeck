@@ -152,4 +152,39 @@ final class HoverTests: XCTestCase {
             view.clear()
         }
     }
+
+    @MainActor func testLayoutChangesKeepTheHighlightedCardOnRelease() async {
+        let cards = Samples.makeCards(miniature: true)
+        for mode in [DeckKit.Layout.stack, .flow, .zoom] {
+            let view = opened(.grid, cards: cards)
+            view.pointerMoved(to: center(4, mode: .grid))
+            XCTAssertEqual(view.shortcutSelection, 4)
+            view.changeMode(mode)
+            XCTAssertEqual(view.shortcutSelection, 4)
+            XCTAssertEqual(view.selected, 4)
+            var picked: pid_t?
+            view.onFinish = { picked = $0?.pid }
+            view.commitShortcut()
+            XCTAssertEqual(picked, cards[4].pid)
+            view.clear()
+        }
+    }
+
+    @MainActor func testGridArrowKeysStayPutAtRowBoundaries() async throws {
+        let view = opened(.grid, cards: Samples.makeCards(miniature: true))
+        defer { view.clear() }
+        func arrow(_ code: UInt16) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                           timestamp: 0, windowNumber: 0, context: nil, characters: "",
+                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+        }
+        view.setPosition(2, instant: true)
+        view.keyDown(with: try arrow(126))
+        XCTAssertEqual(view.targetIndex, 2)
+        view.setPosition(4, instant: true)
+        view.keyDown(with: try arrow(125))
+        XCTAssertEqual(view.targetIndex, 4)
+        view.keyDown(with: try arrow(126))
+        XCTAssertLessThan(view.targetIndex, 4)
+    }
 }

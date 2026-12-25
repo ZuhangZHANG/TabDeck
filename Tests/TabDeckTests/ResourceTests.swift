@@ -75,7 +75,7 @@ final class ResourceTests: XCTestCase {
         }
         previews.setEnabled(true)
         for i in 1...36 {
-            previews.refresh([Int32(i)]) { _,_ in delivered.fulfill() }
+            previews.refresh([CGWindowID(i)]) { _,_ in delivered.fulfill() }
         }
         await fulfillment(of:[delivered],timeout:2)
         previews.stop()
