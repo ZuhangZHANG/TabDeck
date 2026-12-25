@@ -1,0 +1,22 @@
+name: TabDeck
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test-and-package:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and verify DMG and source archive
+        run: ./script/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TabDeck-macOS
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.dmg
+            dist/*.dmg.sha256

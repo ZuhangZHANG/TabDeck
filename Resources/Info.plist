@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+  <key>CFBundleDisplayName</key><string>TabDeck</string>
+  <key>CFBundleExecutable</key><string>TabDeck</string>
+  <key>CFBundleIconFile</key><string>TabDeck</string>
+  <key>CFBundleIdentifier</key><string>org.macdeck.MacDeck</string>
+  <key>CFBundleName</key><string>TabDeck</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.3.4</string>
+  <key>CFBundleVersion</key><string>8</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSScreenCaptureUsageDescription</key><string>在应用卡片中显示当前窗口内容。仅在切换时获取图像，预览只缓存在本机内存。</string>
+</dict>
+</plist>

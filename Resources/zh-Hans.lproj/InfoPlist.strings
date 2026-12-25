@@ -1,0 +1,1 @@
+"NSScreenCaptureUsageDescription" = "在应用卡片中显示当前窗口内容。仅在切换时获取图像，预览只缓存在本机内存。";
